@@ -6,6 +6,12 @@
 
 ## Agent skills
 
+### Native verification
+
+Use [acal-native-verification](.agents/skills/acal-native-verification/SKILL.md)
+for the experimental EventKit proof, helper protocol, package checks and
+fixture recovery. Start with the checks that need no Calendar access.
+
 ### Issue tracker
 
 Track issues and specs in GitHub Issues for agisilaos/acal. See `docs/agents/issue-tracker.md`.
