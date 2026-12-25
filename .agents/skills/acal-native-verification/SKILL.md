@@ -82,8 +82,10 @@ Both smoke harnesses require existing Full Calendar Access. The
 
 ## Interpret results before retrying
 
-Capture exit status, stdout and stderr separately. Usage failures return JSON
-on stderr with exit 2. Check the helper's `acal-native-proof-v1` protocol,
+Capture exit status, stdout and stderr separately. Local CLI usage errors return
+JSON on stderr with exit 2. A helper rejection, including `INVALID_USAGE` for
+an out-of-range list limit, returns JSON on stdout with exit 6.
+Check the helper's `acal-native-proof-v1` protocol,
 request ID and outcome when provided. Exit 6 alone cannot establish whether a
 write started. A timeout cannot roll back a write.
 
