@@ -1,49 +1,82 @@
 # acal
 
-`acal` is a Go CLI for querying and managing Apple Calendar with human and agent-friendly output.
+See today’s Apple Calendar events, find time for a meeting and preview a new event from your Mac.
 
-This README documents the current `main` branch, including changes being
-prepared for v0.3.0. Homebrew installs the latest published release, which can
-differ from this development version. Check `acal version` and use the README
-at the matching release tag, such as the
-[v0.2.1 README](https://github.com/agisilaos/acal/blob/v0.2.1/README.md).
-See [releases](https://github.com/agisilaos/acal/releases) for published versions.
+Requires macOS and access to Calendar. `acal today` works with [v0.2.1](https://github.com/agisilaos/acal/blob/v0.2.1/README.md). Examples marked `main` describe the upcoming v0.3.0 release.
 
-The [installed EventKit proof](docs/native-proof.md) is an experimental
-development candidate built separately from the Homebrew release. Existing
-production commands and history retain their current backend.
-
-Released under the [MIT License](LICENSE). Binary archives include the license.
+[Install](#install) · [Quick start](#quick-start) · [Examples](#examples) · [Automation](#agent-usage) · [Docs](#docs)
 
 ## Install
 
-```bash
-brew tap agisilaos/tap
-brew install acal
-```
+### Homebrew
 
-If Homebrew reports that the formula is untrusted, trust acal and retry:
-
-```bash
-brew trust --formula agisilaos/tap/acal
-brew install acal
-```
-
-This trusts only the acal formula so Homebrew can load it. Older Homebrew
-versions may not require this step.
-
-Verify:
-
-```bash
+```sh
+brew install agisilaos/tap/acal
 acal version
 ```
 
+Check the [release tag](https://github.com/agisilaos/acal/releases) matching your version before using the development examples.
+
+<details>
+<summary>If Homebrew asks you to trust the formula</summary>
+
+Review the formula first. If you trust it, grant access to this formula only and retry.
+
+```bash
+brew trust --formula agisilaos/tap/acal
+brew install agisilaos/tap/acal
+```
+
+</details>
+
+<details>
+<summary>Build from source with Go 1.27.1</summary>
+
+## Build
+
+```sh
+git clone https://github.com/agisilaos/acal.git
+cd acal
+go build -o ./acal ./cmd/acal
+./acal version
+```
+
+Examples use `acal` on `PATH`, as installed by Homebrew. When using the
+binary built in this checkout, replace `acal` with `./acal`.
+
+</details>
+
 ## Usage
 
-Use the implemented command set below and the examples section for common flows.
+### Quick start
 
-The supported backend is `osascript` (the default). The `eventkit` backend is
-not implemented; selecting `--backend eventkit` fails for backend commands.
+Allow your terminal to communicate with Calendar if macOS asks.
+
+```sh
+acal today
+```
+
+Look for today’s events. An empty day is valid. If access fails, run `acal doctor` for guidance. A successful read does not establish permission to edit events.
+
+### Find a time on `main`
+
+Look for 45 minutes during working hours. All-day events only block time with `--include-all-day`. A scan limit can omit busy events, so verify the slot before scheduling.
+
+```sh
+acal slots --from tomorrow --to +3d --between 09:00-17:00 --duration 45m --json
+```
+
+### Preview an event on `main`
+
+Check the parsed title, time and calendar without creating an event.
+
+```sh
+acal quick-add "tomorrow 10:00 Test @Personal 30m" --dry-run --json
+```
+
+The preview does not check whether Personal exists or is writable. Choose a real, writable calendar before removing `--dry-run`. Doing so creates the event. If the command times out, inspect Calendar before retrying to avoid duplicates.
+
+### Write permissions and limits on `main`
 
 Run `acal setup --json` or `acal status --json` for health checks and permission
 guidance. A ready result does not verify write access. Editing or deleting an
@@ -51,26 +84,247 @@ existing event (including reminders and history replay) requires **Full Access**
 for the invoking terminal/app under System Settings → Privacy & Security →
 Calendars. acal uses EventKit to verify that the target is independent before
 writing. Creating an independent event requires this additional access only when
-setting a reminder. Permission is checked before mutation; acal does not request
-it automatically.
+setting a reminder. acal checks permission before writing and does not request it automatically.
 
-**Recurring-event writes are unsupported in v0.3.0.** Creating a series, adding
+**Recurring-event writes are unsupported in the v0.3.0 development version.** Creating a series, adding
 recurrence, or modifying/deleting a series or detached occurrence is rejected
 before mutation. Use Calendar.app for these operations. Recurring reads retain
 their existing limitations. [Full support is planned](https://github.com/agisilaos/acal/issues/35).
 
-Preview parsed event details without writing:
+<details>
+<summary>Production backend and experimental EventKit build</summary>
 
-```bash
-acal quick-add "tomorrow 10:00 Test @Personal 30m" --dry-run --json
+The supported backend is `osascript` (the default). The `eventkit` backend is
+not implemented; selecting `--backend eventkit` fails for backend commands.
+
+The [installed EventKit proof](docs/native-proof.md) is an experimental
+development candidate built separately from the Homebrew release. Existing
+production commands and history retain their current backend.
+
+</details>
+
+## Examples
+
+The remaining examples describe `main`.
+
+| Goal | Command |
+|---|---|
+| See this week | `acal week --of today --week-start monday --plain` |
+| Inspect busy intervals | `acal freebusy --from today --to +7d --json` |
+| Find overlapping events | `acal events conflicts --from today --to +14d --json` |
+| Review recent changes | `acal history list --json` |
+| Preview an undo | `acal history undo --dry-run --json` |
+
+<details>
+<summary>Date ranges, time zones and quick-add fields</summary>
+
+Relative dates (`today`, `tomorrow`, `yesterday`, and `+Nd`/`-Nd`) use local
+calendar days in the selected `--tz` timezone (the system timezone by default).
+They resolve to midnight even across daylight-saving changes. Quick-add all-day
+events end exclusively at the next local midnight, so they can span 23 or 25
+hours. Copying or moving an all-day event preserves its number of calendar dates
+in the selected timezone unless an explicit end or duration is supplied. Timed
+durations such as `2h` always mean elapsed time.
+
+Date-only agenda ranges and event-filter end dates include the day's final
+second, `23:59:59`. An explicit midnight filter end is expanded the same way.
+An agenda `--day` timestamp keeps its time of day and ends one calendar day later,
+minus one second.
+
+Quick-add uses an inline `@Calendar` when present; `--calendar` supplies the
+fallback when it is absent.
+
+Quick-add plain output (both `quick-add` and `events quick-add`) defaults to
+`id`, `start`, `end`, `calendar`, `title`, with `dry-run` as the preview ID.
+Use `--fields title,start` to select columns in that order. Start and end use
+RFC3339 timestamps; calendar uses the created event's name, falling back to its
+ID. Control characters in plain cells are escaped, including tabs, newlines,
+and terminal escape characters. The same escaping protects plain errors, history,
+health reports, and verbose diagnostics. Interactive ICS export escapes controls
+inside records, including exports to terminal device paths. Use `--out <file>`
+with a regular file or redirect `--plain` stdout to preserve serialized ICS bytes. JSON and JSONL retain their full payloads.
+
+</details>
+
+<details>
+<summary>Calendars, queries and history previews</summary>
+
+```sh
+acal doctor --json
+acal setup --json
+acal status --json
+acal today --json
+acal today --summary --plain --fields date,total,all_day,timed
+acal week --of today --week-start monday --plain
+acal week --summary --json
+acal quick-add "tomorrow 09:00 Review @Work 30m" --dry-run --plain --fields title,start --tz UTC
+acal history list --json --limit 10 --offset 10
+acal history undo --dry-run --json
+acal history redo --dry-run --json
+acal events list --from today --to +7d --json
+acal events list --from today --to +7d --verbose --json
+acal events query --from today --to +14d --where 'title~sleep' --sort start --order asc --plain --fields id,title,start,end
 ```
 
-This preview does not check that Personal exists or is writable. To verify write
-access, choose an existing writable calendar, create a disposable event without
-`--dry-run`, confirm it in Calendar, then delete it. That verification changes
-Calendar data.
+</details>
+
+<details>
+<summary>Change a single event</summary>
+
+Use an independent event ID from `acal events list --from today --to +7d --json`. Replace `EVENT_ID` in the examples. Each operation changes Calendar. Add `--dry-run` to preview it first.
+
+| Action | Command |
+|---|---|
+| Set the location | `acal events update EVENT_ID --location "Room 4A"` |
+| Move forward by 30 minutes | `acal events move EVENT_ID --by 30m` |
+| Set a reminder | `acal events remind EVENT_ID --at -15m --json` |
+| Delete with interactive confirmation | `acal events delete EVENT_ID` |
+
+For unattended deletion, use `--confirm EVENT_ID --no-input` only after verifying the ID. See [Agent usage](#agent-usage) for sequence checks and recovery.
+
+</details>
+
+### Batch JSONL schema
+
+<details>
+<summary>Batch operations, validation and preview</summary>
+
+`events batch` reads one JSON object per nonblank line. Only these keys are
+recognized; string fields accept JSON strings and `all_day` accepts a boolean:
+
+| Operation (`op`) | Required fields | Optional fields used by the operation |
+| --- | --- | --- |
+| `add` | `calendar`, `title`, `start`, and either `end` or `duration` | `location`, `notes`, `url`, `all_day` |
+| `update` | `id` | `title`, `start`, `end`, `duration`, `location`, `notes`, `url`, `all_day`, `scope` |
+| `delete` | `id` | `scope` |
+
+`start` and `end` use the CLI datetime syntax and `--tz`; `duration` is a positive
+Go duration such as `30m` or `1h`. If both `end` and `duration` are supplied, `end`
+takes precedence. Update duration uses the supplied start or reads the existing
+start, including in dry runs. `scope` accepts `auto` (default), `this`, `future`, or `series`.
+Optional null values act like omitted values. Known keys unused by an operation
+retain their existing ignored behavior.
+
+Unknown keys (including `repeat`, misspellings, and producer metadata) now fail
+that row before it executes, with the field name in the row error and exit status
+1. Producers that previously attached extra keys must remove them or keep their
+metadata outside the batch input. Do not remove `repeat` expecting recurrence to
+survive: batch does not create or change recurrence rules; use the dedicated
+`events add` or `events update` command for recurrence.
+
+Rows execute in order. By default, processing continues after errors;
+`--strict` or `--continue-on-error=false` stops at the first failed row. This is
+not whole-file preflight or a transaction: earlier successful writes remain.
+Preview the file first with `--dry-run --strict --json`.
+Successful update rows return the resulting event ID, which can change after a move.
+
+Save the sample rows as `ops.jsonl`. Substitute a future date and event IDs for your preview. The delete row removes an event if you run the batch without `--dry-run`.
+
+```jsonl
+{"op":"add","calendar":"Work","title":"Batch","start":"2026-10-01T09:00","duration":"30m","location":"Room 4A","notes":"Planning","url":"https://example.com","all_day":false}
+{"op":"update","id":"sample-event-id","title":"Revised","scope":"this"}
+{"op":"delete","id":"sample-event-id","scope":"this"}
+```
+
+```bash
+acal events batch --file ./ops.jsonl --dry-run --strict --json
+```
+
+</details>
+
+<details>
+<summary>Export and import ICS files</summary>
+
+Export writes a file. Choose an unused path and replace Work with your calendar name for the import preview.
+
+```sh
+acal events export --from today --to +14d --out calendar.ics
+acal events import --file ./calendar.ics --calendar Work --dry-run --json
+```
+
+ICS import preserves SUMMARY, LOCATION, and DESCRIPTION whitespace and decodes
+iCalendar TEXT escapes after unfolding continuation lines. Literal backslashes,
+commas, semicolons, and escaped newlines survive export/import for independent
+events. URL punctuation remains literal, with CR/LF encoded to keep each URL on
+one content line. Nested alarms are not imported and cannot replace event text.
+Property and component names ignore case. Quoted text-property parameters may
+contain colons without changing the text value.
+
+ICS import supports independent events only. VEVENT entries containing `RRULE`,
+`RDATE`, `EXDATE`, or `RECURRENCE-ID` are skipped with warnings rather than
+flattened into one-off appointments. `--strict` rejects a file with any parser
+warnings before creating any events, including otherwise valid entries. Use
+`--dry-run --json` to inspect importable events and warnings.
+
+Imports write events one at a time and record each confirmed creation in undo history, clearing redo. On failure, earlier creations remain: JSON/JSONL error metadata reports `created_ids`, `count`, and the one-based importable `failed_item`; plain errors include the same progress in the hint. A history recording failure stops the import after the completed creation. Inspect Calendar and history before retrying, since the last attempted write may also have completed. Undo recorded entries individually or delete confirmed IDs; retrying the whole file can create duplicates.
+
+ICS export writes the occurrences returned for `--from`/`--to` (and `--limit`,
+when set) as separate VEVENT entries. It does not reconstruct recurrence rules
+or exceptions, so exporting and importing is not a recurrence-preserving round trip. All-day dates use the selected `--tz` (system timezone by default), with an exclusive end date; timed events are exported as UTC instants. Use the same timezone when importing all-day dates to preserve that calendar-day view.
+
+</details>
+
+<details>
+<summary>Filter, sort and save a query</summary>
+
+Each `--where` argument is one literal `field operator value` clause. Repeat the
+flag to combine clauses with AND. Commas and embedded double quotes are passed
+through flag parsing, without CSV decoding. Shell-quote the whole clause:
+
+```sh
+acal events query --from today --to +7d --where 'title~a,b' --where 'calendar==Work' --json
+```
+
+Save a named query locally, then run it.
+
+```sh
+acal queries save comma-titles --from today --to +7d --where 'title~"a,b"' --where 'calendar==Work'
+acal queries run comma-titles --json
+```
+
+Migration: replace legacy comma lists such as `--where 'title~walk,calendar==Work'`
+with `--where 'title~walk' --where 'calendar==Work'`. Commas never separate clauses
+now. Existing saved `wheres` arrays already contain separate clauses and need no
+conversion; each element remains one clause.
+
+String fields are `title`, `calendar` (alias `calendar_name`), `calendar_id`,
+`location`, `notes`, and `id`. They support case-insensitive equality (`==`),
+inequality (`!=`), and substring matching (`~`). Time fields `start` and `end`
+support `==`, `!=`, `>`, `>=`, `<`, and `<=` with RFC3339 values, for example
+`--where 'start>=2026-02-20T09:00:00Z'`.
+
+The existing predicate grammar is unchanged: field names ignore case; whitespace
+around the clause, field, and value is trimmed; leading/trailing double quotes
+are stripped from the value. Embedded quotes remain literal, with no escape
+processing. Blank clauses are ignored and empty values are invalid. Operators
+are searched in precedence order `==`, `!=`, `~`, `>=`, `<=`, `>`, `<`, across the
+whole clause. Consequently values containing a higher-precedence operator are
+not supported (for example, `title~a==b`); quoting does not escape operators.
+
+Sorting accepts `start` (default), `end`, `title`, `updated_at`, or `calendar`;
+order accepts `asc` (default) or `desc`. Both accept case variants. Unsupported
+values, including explicitly empty direct-query flags, return invalid usage
+(exit 2) before listing events. Older saved presets with empty or omitted sort
+or order retain the corresponding default.
+
+Query execution validates every `--where` clause before listing events, including
+when the result would be empty or an earlier clause would exclude every event.
+Setup and date-range errors retain precedence. Clause syntax is checked first,
+then fields, operators, and values are validated in clause order. Saved queries
+keep their raw clauses and sorting options and are validated when run, not when
+saved. Sorting is validated after predicates, before listing events.
+
+`events query` and `queries run` apply predicates and sorting before the result limit.
+A positive limit returns at most that many matches; zero or a negative limit returns all matches.
+These commands fetch the complete selected date/calendar range, so a small result limit does not reduce scan work or memory use. Narrow the range or calendars for large datasets.
+Equal sort keys retain their fetched order in either direction; tie order can differ between backends.
+
+</details>
 
 ## Implemented
+
+<details>
+<summary>Commands and supported operations</summary>
 
 - `doctor`
 - `setup`
@@ -108,7 +362,12 @@ Calendar data.
 - `queries run`
 - `queries delete`
 
+</details>
+
 ## Output
+
+<details>
+<summary>Human, plain and structured output</summary>
 
 - `--json` envelope output for agents
 - `--jsonl` streaming object-per-line output
@@ -131,7 +390,12 @@ acal events update review@1 --title Changed --dry-run --plain --fields title
 acal events update review@1 --all-day=false --dry-run --plain --fields all_day
 ```
 
+</details>
+
 ## Agent usage
+
+<details>
+<summary>Previews, partial failures, retries and recovery</summary>
 
 Recommended automation patterns:
 
@@ -199,7 +463,12 @@ Notes:
 - `status` and `doctor` include `degraded_reason_codes` for machine-actionable remediation.
 - `status explain` prints a concise health explanation and remediation steps.
 
+</details>
+
 ## Config and precedence
+
+<details>
+<summary>Select calendars, profiles and defaults</summary>
 
 Supported precedence: `flags > env > project config > user config > defaults`
 
@@ -261,226 +530,12 @@ timeout = "15s"
 output = "plain"
 ```
 
-## Build
-
-```bash
-go build ./cmd/acal
-```
-
-Examples use `acal` on `PATH`, as installed by Homebrew. When using the
-binary built in this checkout, replace `acal` with `./acal`.
-
-## Testing
-
-```bash
-make verify
-go test ./...
-go test ./internal/backend -bench ListEventsViaSQLite -run '^$' -benchmem
-make docs-check
-```
-
-## Release
-
-Ask an agent to prepare the changelog from commit and PR evidence, review and commit it, then run:
-
-```bash
-make changelog-context VERSION=vX.Y.Z
-make release-check VERSION=vX.Y.Z
-make release-dry-run VERSION=vX.Y.Z
-make release VERSION=vX.Y.Z
-```
-
-Every new changelog bullet links to its pull request or direct commit. The approved changelog section becomes the GitHub Release notes. The dry run builds both macOS archives with their license and checksums and syntax-checks the Homebrew formula without remote writes. Publication validates the selected tap branch before creating a tag.
-
-See `RELEASING.md` for the full runbook. Release scripts are `scripts/changelog-context.sh`, `scripts/release-check.sh`, and `scripts/release.sh`.
-
-For an interrupted publication, follow the [release recovery runbook](docs/release-recovery.md) with the retained original artifacts.
-
-## Examples
-
-Relative dates (`today`, `tomorrow`, `yesterday`, and `+Nd`/`-Nd`) use local
-calendar days in the selected `--tz` timezone (the system timezone by default).
-They resolve to midnight even across daylight-saving changes. Quick-add all-day
-events end exclusively at the next local midnight, so they can span 23 or 25
-hours. Copying or moving an all-day event preserves its number of calendar dates
-in the selected timezone unless an explicit end or duration is supplied. Timed
-durations such as `2h` always mean elapsed time.
-
-Date-only agenda ranges and event-filter end dates include the day's final
-second, `23:59:59`. An explicit midnight filter end is expanded the same way.
-An agenda `--day` timestamp keeps its time of day and ends one calendar day later,
-minus one second.
-
-Quick-add uses an inline `@Calendar` when present; `--calendar` supplies the
-fallback when it is absent.
-
-Quick-add plain output (both `quick-add` and `events quick-add`) defaults to
-`id`, `start`, `end`, `calendar`, `title`, with `dry-run` as the preview ID.
-Use `--fields title,start` to select columns in that order. Start and end use
-RFC3339 timestamps; calendar uses the created event's name, falling back to its
-ID. Control characters in plain cells are escaped, including tabs, newlines,
-and terminal escape characters. The same escaping protects plain errors, history,
-health reports, and verbose diagnostics. Interactive ICS export escapes controls
-inside records, including exports to terminal device paths. Use `--out <file>`
-with a regular file or redirect `--plain` stdout to preserve serialized ICS bytes. JSON and JSONL retain their full payloads.
-
-```bash
-acal doctor --json
-acal setup --json
-acal status --json
-acal version
-acal today --json
-acal freebusy --from today --to +7d --json
-acal slots --from tomorrow --to +3d --between 09:00-17:00 --duration 45m --json
-acal today --summary --plain --fields date,total,all_day,timed
-acal week --of today --week-start monday --plain
-acal week --summary --json
-acal month --month 2026-02 --json
-acal view month --month 2026-02 --summary --plain --fields date,total
-acal quick-add "tomorrow 10:00 Standup @Work 30m" --dry-run --json
-acal quick-add "2026-10-01 09:00 Review @Work 30m" --dry-run --plain --fields title,start --tz UTC
-acal history list --json
-acal history list --json --limit 10 --offset 10
-acal history undo --dry-run --json
-acal history redo --dry-run --json
-acal queries save next7 --from today --to +7d --where 'title~standup' --limit 10
-acal queries run next7 --json
-acal events quick-add "2026-02-18 09:15 Deep Work @Personal 45m"
-acal events list --from today --to +7d --json
-acal events list --from today --to +7d --verbose --json
-acal events query --from today --to +14d --where 'title~sleep' --sort start --order asc --plain --fields id,title,start,end
-acal events conflicts --from today --to +14d --json
-acal events add --calendar Personal --title "1:1" --start 2026-02-10T10:00 --duration 30m
-acal events add --calendar Work --title "Standup" --start 2026-02-20T09:00 --duration 30m --repeat 'daily*5' --dry-run --json
-acal events update <event-id> --location "Room 4A" --scope auto --if-match-seq 1
-acal events update <event-id> --repeat 'weekly:mon,wed*6' --dry-run --json
-acal events move <event-id> --by 30m --scope auto
-acal events move <event-id> --to 2026-02-20T14:00 --duration 45m --dry-run --json
-acal events copy <event-id> --to 2026-02-21T09:00 --duration 30m --calendar Personal
-acal events remind <event-id> --at -15m --json
-acal events export --from today --to +14d --out calendar.ics
-acal events import --file ./calendar.ics --calendar Work --dry-run --json
-acal events batch --file ./ops.jsonl --dry-run --json
-acal events delete <event-id> --confirm <event-id> --scope auto --no-input
-acal events delete <event-id>   # interactive TTY confirmation prompt
-```
-
-### Batch JSONL schema
-
-`events batch` reads one JSON object per nonblank line. Only these keys are
-recognized; string fields accept JSON strings and `all_day` accepts a boolean:
-
-| Operation (`op`) | Required fields | Optional fields used by the operation |
-| --- | --- | --- |
-| `add` | `calendar`, `title`, `start`, and either `end` or `duration` | `location`, `notes`, `url`, `all_day` |
-| `update` | `id` | `title`, `start`, `end`, `duration`, `location`, `notes`, `url`, `all_day`, `scope` |
-| `delete` | `id` | `scope` |
-
-`start` and `end` use the CLI datetime syntax and `--tz`; `duration` is a positive
-Go duration such as `30m` or `1h`. If both `end` and `duration` are supplied, `end`
-takes precedence. Update duration uses the supplied start or reads the existing
-start, including in dry runs. `scope` accepts `auto` (default), `this`, `future`, or `series`.
-Optional null values act like omitted values. Known keys unused by an operation
-retain their existing ignored behavior.
-
-Unknown keys (including `repeat`, misspellings, and producer metadata) now fail
-that row before it executes, with the field name in the row error and exit status
-1. Producers that previously attached extra keys must remove them or keep their
-metadata outside the batch input. Do not remove `repeat` expecting recurrence to
-survive: batch does not create or change recurrence rules; use the dedicated
-`events add` or `events update` command for recurrence.
-
-Rows execute in order. By default, processing continues after errors;
-`--strict` or `--continue-on-error=false` stops at the first failed row. This is
-not whole-file preflight or a transaction: earlier successful writes remain.
-Preview the file first with `--dry-run --strict --json`.
-Successful update rows return the resulting event ID, which can change after a move.
-
-For example, save these rows as `ops.jsonl` (replace the sample IDs before writing):
-
-```jsonl
-{"op":"add","calendar":"Work","title":"Batch","start":"2026-10-01T09:00","duration":"30m","location":"Room 4A","notes":"Planning","url":"https://example.com","all_day":false}
-{"op":"update","id":"sample-event-id","title":"Revised","scope":"this"}
-{"op":"delete","id":"sample-event-id","scope":"this"}
-```
-
-```bash
-acal events batch --file ./ops.jsonl --dry-run --strict --json
-```
-
-ICS import preserves SUMMARY, LOCATION, and DESCRIPTION whitespace and decodes
-iCalendar TEXT escapes after unfolding continuation lines. Literal backslashes,
-commas, semicolons, and escaped newlines survive export/import for independent
-events. URL punctuation remains literal, with CR/LF encoded to keep each URL on
-one content line. Nested alarms are not imported and cannot replace event text.
-Property and component names ignore case. Quoted text-property parameters may
-contain colons without changing the text value.
-
-ICS import supports independent events only. VEVENT entries containing `RRULE`,
-`RDATE`, `EXDATE`, or `RECURRENCE-ID` are skipped with warnings rather than
-flattened into one-off appointments. `--strict` rejects a file with any parser
-warnings before creating any events, including otherwise valid entries. Use
-`--dry-run --json` to inspect importable events and warnings.
-
-Imports write events one at a time and record each confirmed creation in undo history, clearing redo. On failure, earlier creations remain: JSON/JSONL error metadata reports `created_ids`, `count`, and the one-based importable `failed_item`; plain errors include the same progress in the hint. A history recording failure stops the import after the completed creation. Inspect Calendar and history before retrying, since the last attempted write may also have completed. Undo recorded entries individually or delete confirmed IDs; retrying the whole file can create duplicates.
-
-ICS export writes the occurrences returned for `--from`/`--to` (and `--limit`,
-when set) as separate VEVENT entries. It does not reconstruct recurrence rules
-or exceptions, so exporting and importing is not a recurrence-preserving round trip. All-day dates use the selected `--tz` (system timezone by default), with an exclusive end date; timed events are exported as UTC instants. Use the same timezone when importing all-day dates to preserve that calendar-day view.
-
-Each `--where` argument is one literal `field operator value` clause. Repeat the
-flag to combine clauses with AND. Commas and embedded double quotes are passed
-through flag parsing, without CSV decoding. Shell-quote the whole clause:
-
-```bash
-acal events query --from today --to +7d --where 'title~a,b' --where 'calendar==Work' --json
-acal queries save comma-titles --from today --to +7d --where 'title~"a,b"' --where 'calendar==Work'
-acal queries run comma-titles --json
-```
-
-Migration: replace legacy comma lists such as `--where 'title~walk,calendar==Work'`
-with `--where 'title~walk' --where 'calendar==Work'`. Commas never separate clauses
-now. Existing saved `wheres` arrays already contain separate clauses and need no
-conversion; each element remains one clause.
-
-String fields are `title`, `calendar` (alias `calendar_name`), `calendar_id`,
-`location`, `notes`, and `id`. They support case-insensitive equality (`==`),
-inequality (`!=`), and substring matching (`~`). Time fields `start` and `end`
-support `==`, `!=`, `>`, `>=`, `<`, and `<=` with RFC3339 values, for example
-`--where 'start>=2026-02-20T09:00:00Z'`.
-
-The existing predicate grammar is unchanged: field names ignore case; whitespace
-around the clause, field, and value is trimmed; leading/trailing double quotes
-are stripped from the value. Embedded quotes remain literal, with no escape
-processing. Blank clauses are ignored and empty values are invalid. Operators
-are searched in precedence order `==`, `!=`, `~`, `>=`, `<=`, `>`, `<`, across the
-whole clause. Consequently values containing a higher-precedence operator are
-not supported (for example, `title~a==b`); quoting does not escape operators.
-
-Sorting accepts `start` (default), `end`, `title`, `updated_at`, or `calendar`;
-order accepts `asc` (default) or `desc`. Both accept case variants. Unsupported
-values, including explicitly empty direct-query flags, return invalid usage
-(exit 2) before listing events. Older saved presets with empty or omitted sort
-or order retain the corresponding default.
-
-Query execution validates every `--where` clause before listing events, including
-when the result would be empty or an earlier clause would exclude every event.
-Setup and date-range errors retain precedence. Clause syntax is checked first,
-then fields, operators, and values are validated in clause order. Saved queries
-keep their raw clauses and sorting options and are validated when run, not when
-saved. Sorting is validated after predicates, before listing events.
-
-`events query` and `queries run` apply predicates and sorting before the result limit.
-A positive limit returns at most that many matches; zero or a negative limit returns all matches.
-These commands fetch the complete selected date/calendar range, so a small result limit does not reduce scan work or memory use. Narrow the range or calendars for large datasets.
-Equal sort keys retain their fetched order in either direction; tie order can differ between backends.
-
-## Docs
-
-- CLI roadmap and expansion plan: `docs/cli-expansion-roadmap.md`
-- Release notes history: `CHANGELOG.md`
+</details>
 
 ## Notes
+
+<details>
+<summary>Availability, event identity and history</summary>
 
 Ordinary event lists and identity lookup retain inclusive start-in-range selection.
 `freebusy`, `slots`, and `events conflicts` instead retrieve events overlapping the
@@ -548,7 +603,12 @@ Start and end bounds are enforced even when their explicit UTC offsets differ.
   - `history list --offset <n>` skips `<n>` most-recent entries before applying `--limit`. Negative offsets are usage errors (exit `2`).
   - Pagination metadata reports the effective limit and offset; offsets beyond the stored history return an empty page.
 
+</details>
+
 ### Calendar names containing commas
+
+<details>
+<summary>Quote names with commas</summary>
 
 Read filters and saved queries accept repeated `--calendar` flags and CSV lists.
 For a name containing a comma, use its ID from `acal calendars list --json`, or
@@ -566,7 +626,12 @@ quotes. Copy destinations and the batch add `calendar` field also use names.
 The native backend selects the first calendar matching that name, so duplicate
 calendar names are ambiguous for creation.
 
+</details>
+
 ### ICS import date support
+
+<details>
+<summary>Supported date formats and time zones</summary>
 
 DTSTART and DTEND must both be DATE values or both be DATE-TIME values. Mixed
 types are skipped with a warning; `--strict` rejects the whole file before any
@@ -589,3 +654,48 @@ or DATE values also cause warning/skip behavior. `--strict` rejects a file with
 parser warnings before creating any events, including otherwise valid entries.
 Corrected timezone handling affects new imports only; existing imported events
 are not repaired.
+
+</details>
+
+## Testing
+
+<details>
+<summary>Run checks and benchmarks</summary>
+
+```bash
+make verify
+go test ./...
+go test ./internal/backend -bench ListEventsViaSQLite -run '^$' -benchmem
+make docs-check
+```
+
+</details>
+
+## Release
+
+Run `make changelog-context VERSION=vX.Y.Z` to gather commit and pull request evidence. Review and commit the new changelog section. Check the exact release candidate even if an earlier commit passed CI.
+
+```sh
+make release-check VERSION=vX.Y.Z
+make release-dry-run VERSION=vX.Y.Z
+```
+
+After reviewing the artifacts and approving publication, run `make release VERSION=vX.Y.Z`.
+
+Every new changelog bullet links to its pull request or direct commit. The approved changelog section becomes the GitHub Release notes. The dry run builds both macOS archives with their license and checksums and syntax-checks the Homebrew formula without remote writes. Publication validates the selected tap branch before creating a tag.
+
+See [the release guide](RELEASING.md) for the full procedure. Release scripts are `scripts/changelog-context.sh`, `scripts/release-check.sh`, and `scripts/release.sh`.
+
+For an interrupted publication, follow the [release recovery runbook](docs/release-recovery.md) with the retained original artifacts.
+
+## Docs
+
+| Guide | What you’ll find |
+|---|---|
+| [Documentation index](docs/README.md) | Find project guides |
+| [Architecture](docs/architecture.md) | Trace Calendar reads and writes |
+| [Native proof](docs/native-proof.md) | Evaluate the experimental EventKit build |
+| [Roadmap](docs/cli-expansion-roadmap.md) | See planned changes |
+| [Changelog](CHANGELOG.md) | Review release history |
+
+Released under the [MIT License](LICENSE). Binary archives include the license.
