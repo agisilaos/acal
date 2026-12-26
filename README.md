@@ -394,7 +394,7 @@ acal events update review@1 --all-day=false --dry-run --plain --fields all_day
 
 ## Agent usage
 
-**These automation instructions apply to `main`.** Check `acal version` before scripting writes. In v0.2.1, `events update --if-match-seq 0` skips the sequence check and can overwrite newer changes. On `main`, an explicit zero requires a matching sequence.
+**These automation instructions apply to `main`.** Check `acal version` before scripting writes. In v0.2.1, `events update --if-match-seq 0` skips the sequence check and can overwrite newer changes. On `main`, the check compares the supplied number with the **reported** sequence. AppleScript fallback reads report zero even for newer revisions. A match cannot establish freshness or prevent concurrent edits. Inspect the event in Calendar before writing if the revision is uncertain.
 
 <details>
 <summary>Previews, partial failures, retries and recovery</summary>
@@ -425,7 +425,7 @@ Recommended automation patterns:
   - Update history uses a snapshot taken before writing. If that read fails, an ordinary update can proceed without history when neither timing nor sequence validation needs it; batch updates require the snapshot. These reads do not make updates atomic against concurrent external changes, and previously recorded incorrect history is not repaired.
 - Quick-add inline durations must be positive: `0m` and `-30m` are errors, not title text. Ordinary numeric title words such as `0` remain literal.
 - Local date-times in a daylight-saving gap are rejected instead of silently shifted. Choose a valid wall time or provide an explicit RFC3339 offset; this also applies to quick-add.
-- `--if-match-seq` on update, move, delete, and remind checks the supplied nonnegative sequence, including zero. Omitting it disables the check. Delete previews skip the lookup and do not verify the sequence.
+- `--if-match-seq` on update, move, delete, and remind compares the supplied nonnegative sequence with the reported value. Zero can be a placeholder on fallback reads. Omitting it disables the check. Delete previews skip the lookup and do not verify the sequence.
 - Creation failures and uncertain outcomes:
   - A timed-out or canceled creation, or a native failure after the script launches, may already exist in Calendar. This includes AppleEvent timeouts (`-1712`), connection failures, failed field/alarm writes, and missing creation results. Inspect the selected calendar, title, and start/end times before retrying; repeating the creation can produce duplicates. This applies to quick-add, add, copy, batch add rows, import, and history recreation.
   - JSON/JSONL errors and batch-row metadata include `phase: backend.add_event`, `outcome: unknown`, `verified: false`, and the attempted `calendar`, `title`, `start`, and `end` (RFC3339 values with the resolved offset). Context failures preserve `kind: timeout|canceled` and any timeout `deadline`; native failures use `kind: creation_outcome_unknown`. They make no `applied` assertion.
@@ -559,7 +559,7 @@ Start and end bounds are enforced even when their explicit UTC offsets differ.
 - Event lookup requires an exact occurrence ID (`<uid>@<integer Cocoa start>`). It searches around the encoded start, including occurrences outside the former three-year past/future window. UID-only or malformed IDs return `event not found`; lookup does not refresh the occurrence cache.
 - SQLite reads run in-process via `database/sql` (`modernc.org/sqlite`) with read-only access and per-path connection reuse to reduce subprocess/open overhead. SQLite detects externally committed changes, including WAL updates; access or query errors fall back to AppleScript, while cancellation and timeout errors are returned.
 - SQLite event reads preserve literal text, including leading/trailing whitespace, notes, and URLs.
-- AppleScript fallback reads preserve the same text and metadata, including tabs and newlines, and propagate property-read failures.
+- AppleScript fallback reads preserve text, including tabs and newlines, and propagate property-read failures. They report sequence zero and lack an update timestamp.
 - Search and calendar filters use Unicode lowercase matching before applying `--limit`.
 - Explicit fractional start bounds exclude earlier whole-second events.
 - Event fields use AppleScript against Calendar.app; display-alarm replacement uses an EventKit bridge inside the same native script. It replaces only display alarms, preserves the event and other alarm types, and verifies the saved alarm. Matching requires a unique UID/start/calendar-name combination; ambiguity fails instead of choosing a different event. Calendar names and event IDs are passed after an explicit option terminator so leading hyphens remain literal data.
