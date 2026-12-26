@@ -4,7 +4,7 @@ See today’s Apple Calendar events, find time for a meeting and preview a new e
 
 Requires macOS and access to Calendar. `acal today` works with [v0.2.1](https://github.com/agisilaos/acal/blob/v0.2.1/README.md). Examples marked `main` describe the upcoming v0.3.0 release.
 
-[Install](#install) · [Quick start](#quick-start) · [Examples](#examples) · [Automation](#agent-usage) · [Docs](#docs)
+[Install](#install) · [Quick start](#quick-start) · [Examples](#examples) · [Automation on main](#agent-usage) · [Docs](#docs)
 
 ## Install
 
@@ -171,13 +171,13 @@ acal events query --from today --to +14d --where 'title~sleep' --sort start --or
 <details>
 <summary>Change a single event</summary>
 
-Use an independent event ID from `acal events list --from today --to +7d --json`. Replace `EVENT_ID` in the examples. Each operation changes Calendar. Add `--dry-run` to preview it first.
+Use an independent event ID from `acal events list --from today --to +7d --json`. Treat each row as a separate operation. Replace `EVENT_ID` with the current ID and add `--dry-run` to preview the change first. After a move, use the new occurrence ID returned by the command for any further edits or deletion.
 
 | Action | Command |
 |---|---|
 | Set the location | `acal events update EVENT_ID --location "Room 4A"` |
 | Move forward by 30 minutes | `acal events move EVENT_ID --by 30m` |
-| Set a reminder | `acal events remind EVENT_ID --at -15m --json` |
+| Replace all display alarms with one reminder. **Undo can restore only the first previous alarm.** | `acal events remind EVENT_ID --at -15m --json` |
 | Delete with interactive confirmation | `acal events delete EVENT_ID` |
 
 For unattended deletion, use `--confirm EVENT_ID --no-input` only after verifying the ID. See [Agent usage](#agent-usage) for sequence checks and recovery.
@@ -208,9 +208,9 @@ retain their existing ignored behavior.
 Unknown keys (including `repeat`, misspellings, and producer metadata) now fail
 that row before it executes, with the field name in the row error and exit status
 1. Producers that previously attached extra keys must remove them or keep their
-metadata outside the batch input. Do not remove `repeat` expecting recurrence to
-survive: batch does not create or change recurrence rules; use the dedicated
-`events add` or `events update` command for recurrence.
+metadata outside the batch input. Removing `repeat` from an add row creates a
+one-off event. Use Calendar.app for recurring writes. On `main`, `events add`
+and `events update` accept `--repeat` for previews only.
 
 Rows execute in order. By default, processing continues after errors;
 `--strict` or `--continue-on-error=false` stops at the first failed row. This is
@@ -393,6 +393,8 @@ acal events update review@1 --all-day=false --dry-run --plain --fields all_day
 </details>
 
 ## Agent usage
+
+**These automation instructions apply to `main`.** Check `acal version` before scripting writes. In v0.2.1, `events update --if-match-seq 0` skips the sequence check and can overwrite newer changes. On `main`, an explicit zero requires a matching sequence.
 
 <details>
 <summary>Previews, partial failures, retries and recovery</summary>
